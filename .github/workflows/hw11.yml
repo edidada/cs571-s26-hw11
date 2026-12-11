@@ -1,4 +1,4 @@
-name: CS571 HW11 production checks
+name: CS571 HW11 browser verification
 on:
   push:
     branches: [edidada/cs571-hw11]
@@ -6,14 +6,54 @@ on:
 permissions:
   contents: read
 jobs:
-  production:
+  browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
-      - run: npx eslint src/tools/_tools.js src/components/TextApp.jsx
-      - run: npm run build
+      - name: Install browser CLI
+        run: |
+          command -v npx
+          npm install --global @playwright/cli@0.1.1
+          npm ci
+          npm run build 2>&1 | tee build.log
+          npx eslint src/tools/_tools.js src/components/TextApp.jsx
+          node "$(npm root -g)/@playwright/cli/node_modules/playwright/cli.js" install --with-deps chromium
+          mkdir -p output/playwright
+      - name: Browser flow with explicit API fixture
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 8765 > output/playwright/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8765/index.html > /dev/null; then break; fi
+            sleep 1
+          done
+          playwright-cli open about:blank --browser chromium
+          playwright-cli snapshot > output/playwright/initial-snapshot.txt
+          python - <<'PY'
+          from pathlib import Path
+          source = Path('validation/browser.js').read_text(encoding='utf-8-sig')
+          source = source.replace('__ROOT__', 'http://127.0.0.1:8765')
+          Path('/tmp/hw11-browser.js').write_text(source)
+          PY
+          playwright-cli run-code "$(cat /tmp/hw11-browser.js)" 2>&1 | tee output/playwright/browser.log
+          grep -q '^### Result' output/playwright/browser.log
+          grep -q HW11_BROWSER_CHECKS_PASSED output/playwright/browser.log
+          if grep -q '^### Error' output/playwright/browser.log; then exit 1; fi
+          playwright-cli snapshot > output/playwright/final-snapshot.txt
+          playwright-cli close
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hw11-browser-evidence
+          path: |
+            output/playwright/
+            build.log
+            .playwright-cli/
