@@ -14,7 +14,8 @@ async (page) => {
  const rooms=['Alpha & Friends','Beta Room'];
  await page.route('https://cs571api.cs.wisc.edu/**',async route=>{
   try {
-   const req=route.request(),url=new URL(req.url());
+   const req=route.request(),raw=req.url(),query=raw.split('?')[1]||'';
+   const url={pathname:raw.split('?')[0],search:query?'?'+query:'',searchParams:{has:key=>query.split('&').some(part=>part.split('=')[0]===key),get:key=>decodeURIComponent((query.split('&').find(part=>part.split('=')[0]===key)||'=').split('=').slice(1).join('='))}};
    if(url.pathname.endsWith('badgerguard.js'))return route.fulfill({contentType:'application/javascript',body:'window.CS571={getBadgerId:()=>"fixture-only"};'});
    const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
    assert(req.headers()['x-cs571-id']==='fixture-only','API identity');
@@ -73,7 +74,7 @@ async (page) => {
  const input=page.getByRole('textbox',{name:'Type and submit to send a message.'});
  const send=page.getByRole('button',{name:'Send',exact:true});
  async function ask(intent){await input.fill(intent);await send.click();}
- async function done(intent){await page.locator('.assistant-message').filter({hasText:'Result '+intent+':'}).last().waitFor();assert(await send.isEnabled(),'loop completed '+intent);}
+ async function done(intent){await page.waitForFunction(()=>!document.querySelector('button[type=submit]').disabled);await page.locator('.assistant-message').filter({hasText:'Result '+intent+':'}).last().waitFor();assert(await send.isEnabled(),'loop completed '+intent);}
  async function auth(name){await page.getByRole('button',{name,exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('Username',{exact:true}).fill('fixture');await dialog.getByLabel('7-Digit PIN',{exact:true}).fill('1234567');if(name==='Register')await dialog.getByLabel('Confirm 7-Digit PIN',{exact:true}).fill('1234567');await dialog.getByRole('button',{name,exact:true}).click();await dialog.waitFor({state:'hidden'});}
  await ask('rooms');await done('rooms');assert(outputs.at(-1).output.includes(rooms[0]),'chatroom result');
  await ask('register');await done('register');assert(outputs.at(-1).output.includes('Register button'),'register UI guidance');
