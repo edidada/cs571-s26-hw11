@@ -21,7 +21,7 @@ import LoginModal from './modals/LoginModal';
 import RegisterModal from './modals/RegisterModal';
 import LogoutModal from './modals/LogoutModal';
 import ConfirmModal from './modals/ConfirmModal';
-import { getToolDefs } from '../tools/_tools';
+import { executeTool, getToolDefs } from '../tools/_tools';
 import Constants from '../constants/Constants';
 
 const DEV_PROMPT = `You are Bucky, a friendly and helpful assistant for BadgerChat — a chat community for UW-Madison students. You can help people browse chatrooms, read recent posts, and write new posts on their behalf.
@@ -60,6 +60,7 @@ function TextApp() {
     // doesn't need to trigger re-renders.
     const confirmResolverRef = useRef(null);
     const inputRef = useRef();
+    const busyRef = useRef(false);
 
     /**
      * Appends a single message to the chat log. The message can be a plain
@@ -171,18 +172,46 @@ function TextApp() {
      */
     async function handleSend(e) {
         e?.preventDefault();
-        const tools = await getToolDefs();
-
         const input = inputRef.current.value?.trim();
-        if (!input) return;
-
+        if (!input || busyRef.current) return;
+        busyRef.current = true;
         setIsLoading(true);
-        addMessage({ role: Constants.Roles.User, content: input });
-        addMessage({ role: Constants.Roles.Assistant, content: "I should reply to that!" });
-
-        inputRef.current.value = "";
-
-        setIsLoading(false);
+        let history = [...messages, { role: Constants.Roles.User, content: input }];
+        setMessages(history);
+        inputRef.current.value = '';
+        try {
+            const tools = await getToolDefs();
+            for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
+                const response = await fetch('https://cs571api.cs.wisc.edu/rest/s26/hw11/ai/responses', {
+                    method: 'POST',
+                    headers: { 'X-CS571-ID': globalThis.CS571.getBadgerId(), 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ messages: history, tools })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.msg || 'Agent request failed.');
+                if (Array.isArray(data.tool_calls) && data.tool_calls.length) {
+                    for (const call of data.tool_calls) {
+                        if (typeof call.call_id !== 'string' || typeof call.name !== 'string') throw new Error('Invalid tool call response.');
+                        history = [...history, { type: 'function_call', call_id: call.call_id, name: call.name, arguments: call.arguments }];
+                        let output;
+                        try { output = await executeTool(call, { tools, confirmPost }); }
+                        catch (error) { output = JSON.stringify({ error: error.message }); }
+                        history = [...history, { type: 'function_call_output', call_id: call.call_id, output }];
+                        setMessages(history);
+                    }
+                } else {
+                    if (typeof data.msg !== 'string') throw new Error('Invalid assistant response.');
+                    setMessages([...history, { role: Constants.Roles.Assistant, content: data.msg }]);
+                    return;
+                }
+            }
+            setMessages([...history, { role: Constants.Roles.Assistant, content: 'I reached the tool-call limit. Please send another message to continue.' }]);
+        } catch (error) {
+            setMessages([...history, { role: Constants.Roles.Assistant, content: 'Unable to complete this request: ' + error.message }]);
+        } finally {
+            busyRef.current = false;
+            setIsLoading(false);
+        }
     }
 
     useEffect(() => {

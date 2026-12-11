@@ -1,0 +1,19 @@
+name: CS571 HW11 production checks
+on:
+  push:
+    branches: [edidada/cs571-hw11]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx eslint src/tools/_tools.js src/components/TextApp.jsx
+      - run: npm run build
