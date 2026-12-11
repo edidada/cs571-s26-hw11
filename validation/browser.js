@@ -73,13 +73,13 @@ async (page) => {
  await page.goto('__ROOT__');
  const input=page.getByRole('textbox',{name:'Type and submit to send a message.'});
  const send=page.getByRole('button',{name:'Send',exact:true});
- async function ask(intent){await input.fill(intent);await send.click();}
- async function done(intent){await page.waitForFunction(()=>!document.querySelector('button[type=submit]').disabled);await page.locator('.assistant-message').filter({hasText:'Result '+intent+':'}).last().waitFor();assert(await send.isEnabled(),'loop completed '+intent);}
+ async function ask(intent){await page.waitForTimeout(600);await input.fill(intent);await send.click();}
+ async function done(intent){await page.waitForFunction(()=>!document.querySelector('button[type=submit]').disabled);await page.locator('.assistant-message').filter({hasText:'Result '+intent+':'}).last().waitFor();assert(await send.isEnabled(),'loop completed '+intent);await page.waitForTimeout(600);}
  async function auth(name){await page.getByRole('button',{name,exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('Username',{exact:true}).fill('fixture');await dialog.getByLabel('7-Digit PIN',{exact:true}).fill('1234567');if(name==='Register')await dialog.getByLabel('Confirm 7-Digit PIN',{exact:true}).fill('1234567');await dialog.getByRole('button',{name,exact:true}).click();await dialog.waitFor({state:'hidden'});}
  await ask('rooms');await done('rooms');assert(outputs.at(-1).output.includes(rooms[0]),'chatroom result');
  await ask('register');await done('register');assert(outputs.at(-1).output.includes('Register button'),'register UI guidance');
  await auth('Register');
- await ask('post');const dialog=page.getByRole('dialog');await dialog.getByText('Fixture proposed title',{exact:false}).waitFor();assert(posted===0,'no write before confirmation');await page.screenshot({path:'output/playwright/confirmation.png',fullPage:true});await dialog.getByRole('button',{name:'Confirm',exact:true}).click();await done('post');assert(posted===1,'one confirmed post');
+ await ask('post');const dialog=page.getByRole('dialog');await dialog.getByText('Fixture proposed title',{exact:false}).waitFor();assert(posted===0,'no write before confirmation');await page.waitForTimeout(600);await page.screenshot({path:'output/playwright/confirmation.png',fullPage:true});await dialog.getByRole('button',{name:'Confirm',exact:true}).click();await done('post');assert(posted===1,'one confirmed post');
  await ask('latest 3 room');await done('latest 3 room');assert(JSON.parse(outputs.at(-1).output).messages.length===3,'three latest room messages');
  await ask('logout');await done('logout');assert(outputs.at(-1).output.includes('Logout button'),'logout UI guidance');
  await page.getByRole('button',{name:'Logout',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Logout',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
